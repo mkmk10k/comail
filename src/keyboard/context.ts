@@ -3,6 +3,7 @@
 
 import i18n from "../i18n";
 import { call } from "../ipc/commands";
+import { errorMessage } from "../ipc/errors";
 import type {
   ActionKind,
   ComposeMode,
@@ -14,6 +15,7 @@ import type {
 } from "../ipc/types";
 import { inboxTabOrder } from "../lib/splitOrder";
 import {
+  deleteThreadDrafts,
   findCachedSummary,
   performThreadAction,
   undoLastAction,
@@ -187,6 +189,26 @@ export function buildCommandContext(targetsOverride?: number[]): CommandCtx {
         useUi.getState().openThread(null);
       }
       advanceAfter(targets);
+    }
+    // In Drafts, trash means "delete these drafts": the thread they reply to
+    // stays put instead of going to Trash with them.
+    if (kind === "trash" && ui.view === "drafts") {
+      if (ui.selection.length > 0) ui.clearSelection();
+      void deleteThreadDrafts(targets)
+        .then((n) =>
+          useUi.getState().pushToast({
+            kind: "info",
+            message: i18n.t("thread:draftsDeleted", { count: n }),
+            durationMs: 2500,
+          }),
+        )
+        .catch((err: unknown) =>
+          useUi.getState().pushToast({
+            kind: "error",
+            message: i18n.t("compose:discardFailed", { detail: errorMessage(err) }),
+          }),
+        );
+      return;
     }
     void performThreadAction(kind, targets, params);
     if (ui.selection.length > 0) ui.clearSelection();
@@ -396,6 +418,46 @@ export function buildCommandContext(targetsOverride?: number[]): CommandCtx {
         staleTime: 15_000,
       });
       const msgs = detail?.messages.filter((m) => !m.isDraft) ?? [];
+      // Standalone draft thread (Drafts view): pressing R or Enter reopens the
+      // stored draft for editing instead of silently doing nothing.
+      if (msgs.length === 0) {
+        const draftMsg = detail?.messages.find((m) => m.isDraft);
+        if (!draftMsg) return;
+        try {
+          const draft = await call("get_draft", { draftId: draftMsg.id });
+          const draftMode =
+            draft.mode === "reply" ||
+            draft.mode === "reply_all" ||
+            draft.mode === "forward"
+              ? draft.mode
+              : "new";
+          const replyToMsg =
+            draft.inReplyToMessageId == null
+              ? undefined
+              : detail?.messages.find((m) => m.id === draft.inReplyToMessageId);
+          useUi.getState().openComposer({
+            mode: draftMode,
+            draftId: draftMsg.id,
+            accountId: draft.accountId,
+            replyTo: replyToMsg,
+            initial: {
+              to: draft.to,
+              cc: draft.cc,
+              bcc: draft.bcc,
+              subject: draft.subject,
+              body: draft.bodyText,
+              bodyHtml: draft.bodyHtml ?? undefined,
+              attachments: draft.attachments,
+            },
+          });
+        } catch (err) {
+          useUi.getState().pushToast({
+            kind: "error",
+            message: i18n.t("thread:draftOpenFailed", { detail: errorMessage(err) }),
+          });
+        }
+        return;
+      }
       // Reply to the message the user has selected/focused (what the highlight
       // in the thread points at). Only when nothing is explicitly selected do
       // we fall back to the latest incoming message (or the last message if the

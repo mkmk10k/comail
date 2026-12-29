@@ -34,6 +34,8 @@
   "keepDraft": "Keep this draft?",
   "saveDraftButton": "Save draft",
   "discard": "Discard",
+  "discardDraft": "Discard draft",
+  "discardFailed": "Couldn't discard draft: {{detail}}",
   "keepWriting": "Keep writing",
   "sendLater": "Send later",
   "insertSnippet": "Insert snippet…",

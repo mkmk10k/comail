@@ -33,6 +33,11 @@
     "useReply": "Use as reply"
   },
   "draftBadge": "Draft",
+  "editDraft": "Edit draft",
+  "deleteDraft": "Delete draft",
+  "draftOpenFailed": "Couldn't open draft: {{detail}}",
+  "draftsDeleted_one": "Deleted draft",
+  "draftsDeleted_other": "Deleted {{count}} drafts",
   "sendingBadge": "Sending…",
   "unsubscribe": "Unsubscribe",
   "unsubscribed": "Unsubscribed",

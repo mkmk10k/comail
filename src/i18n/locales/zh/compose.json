@@ -34,6 +34,8 @@
   "keepDraft": "保留此草稿？",
   "saveDraftButton": "保存草稿",
   "discard": "丢弃",
+  "discardDraft": "丢弃草稿",
+  "discardFailed": "无法删除草稿：{{detail}}",
   "keepWriting": "继续撰写",
   "sendLater": "稍后发送",
   "insertSnippet": "插入片段…",

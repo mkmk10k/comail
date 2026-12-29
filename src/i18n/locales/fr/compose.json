@@ -34,6 +34,8 @@
   "keepDraft": "Conserver ce brouillon ?",
   "saveDraftButton": "Enregistrer le brouillon",
   "discard": "Supprimer",
+  "discardDraft": "Supprimer le brouillon",
+  "discardFailed": "Impossible de supprimer le brouillon : {{detail}}",
   "keepWriting": "Continuer d’écrire",
   "sendLater": "Envoyer plus tard",
   "insertSnippet": "Insérer un extrait…",

@@ -42,7 +42,9 @@ pub struct ParsedAttachment {
 }
 
 /// Schema version written into `messages.mime_plan_json`.
-pub const MIME_PLAN_VERSION: u8 = 2;
+/// Bumped to 3 when `is_inline` stopped treating a bare Content-ID as proof of
+/// an embedded part: plans stored under the old rule are rebuilt on demand.
+pub const MIME_PLAN_VERSION: u8 = 3;
 
 /// A compact, serializable description of the IMAP sections needed to make a
 /// message readable without downloading unrelated attachment bytes.
@@ -244,8 +246,18 @@ pub fn plan_bodystructure(bs: &async_imap::imap_proto::BodyStructure<'_>) -> Mim
             .is_some_and(|value| value.eq_ignore_ascii_case("attachment"))
             || filename.is_some();
         let content_id = other.id.as_ref().map(|value| normalize_cid(value));
-        let is_inline = disposition.is_some_and(|value| value.eq_ignore_ascii_case("inline"))
-            || content_id.is_some();
+        // A Content-ID alone does not make a part inline: Gmail and Exchange
+        // stamp one on every part, including ordinary file attachments, so
+        // trusting it hid real attachments (no paperclip, no footer chip).
+        // Non-image parts (PDFs, docx, etc.) can never be rendered via cid:
+        // either, even if a client marks them Content-Disposition: inline.
+        let is_image = mime_type.starts_with("image/");
+        let is_inline = is_image
+            && match disposition {
+                Some(value) if value.eq_ignore_ascii_case("attachment") => false,
+                Some(value) if value.eq_ignore_ascii_case("inline") => true,
+                _ => content_id.is_some(),
+            };
 
         let kind = if mime_type == "text/plain" {
             Some(TextSectionKind::Plain)
@@ -827,6 +839,51 @@ mod selective_section_tests {
 
         let json = serde_json::to_string(&plan).unwrap();
         assert_eq!(serde_json::from_str::<MimePlan>(&json).unwrap(), plan);
+    }
+
+    #[test]
+    fn content_id_does_not_make_a_disposed_attachment_inline() {
+        // Gmail and Exchange stamp a Content-ID on ordinary attachments; the
+        // explicit disposition decides, so the paperclip still shows.
+        let structure = BodyStructure::Multipart {
+            common: common("multipart", "mixed", &[], None),
+            bodies: vec![
+                text("plain", &[], None, ContentEncoding::SevenBit, 20),
+                basic(
+                    "application",
+                    "vnd.openxmlformats-officedocument.wordprocessingml.document",
+                    Some(("attachment", "raport.docx")),
+                    Some("<f_mqkxxopb0>"),
+                    1_700_000,
+                ),
+                basic(
+                    "application",
+                    "pdf",
+                    Some(("inline", "agreement.pdf")),
+                    Some("<f_my98at2a0>"),
+                    209_321,
+                ),
+            ],
+            extension: None,
+        };
+
+        let plan = plan_bodystructure(&structure);
+        assert_eq!(plan.attachments.len(), 2);
+        assert!(!plan.attachments[0].is_inline);
+        assert_eq!(
+            plan.attachments[0].content_id.as_deref(),
+            Some("f_mqkxxopb0")
+        );
+        assert!(!plan.attachments[1].is_inline);
+        assert!(plan.has_file_attachments());
+    }
+
+    #[test]
+    fn content_id_without_a_disposition_still_reads_as_inline_for_images() {
+        let structure = basic("image", "png", None, Some("<logo@cid>"), 100);
+        let plan = plan_bodystructure(&structure);
+        assert!(plan.attachments[0].is_inline);
+        assert!(!plan.has_file_attachments());
     }
 
     #[test]
@@ -1419,13 +1476,38 @@ pub fn parse_message(raw: &[u8]) -> Result<ParsedBody> {
         {
             calendar_parts.push(String::from_utf8_lossy(part.contents()).into_owned());
         }
-        let content_id = part.content_id().map(|s| s.to_string());
+        let content_id = part.content_id().map(normalize_cid);
+        // Mirrors `plan_bodystructure` and goes one step further because we
+        // already have the sanitized HTML body: non-image parts can never be
+        // embedded via cid:, and an image is only hidden as inline when its
+        // Content-Disposition permits inline AND its cid: is referenced in HTML.
+        let is_image = mime_type
+            .as_deref()
+            .is_some_and(|m| m.to_ascii_lowercase().starts_with("image/"));
+        let disposition_inline = match part.content_disposition() {
+            Some(cd) if cd.is_attachment() => false,
+            Some(cd) if cd.is_inline() => true,
+            _ => content_id.is_some(),
+        };
+        let referenced_in_html = content_id.as_deref().is_some_and(|cid| {
+            html.as_deref().is_some_and(|h| {
+                CID_SRC.captures_iter(h).any(|cap| {
+                    let r = cap
+                        .get(1)
+                        .or_else(|| cap.get(2))
+                        .map(|m| m.as_str())
+                        .unwrap_or("");
+                    normalize_cid(r) == cid
+                })
+            })
+        });
+        let is_inline = is_image && disposition_inline && referenced_in_html;
         attachments.push(ParsedAttachment {
             part_id: i.to_string(),
             filename,
             mime_type,
             size: part.contents().len() as i64,
-            is_inline: content_id.is_some(),
+            is_inline,
             content_id,
         });
     }
@@ -1708,6 +1790,32 @@ mod tests {
             "alice@example.com"
         );
         assert!(parsed.text.unwrap().contains("Hello Bob"));
+    }
+
+    #[test]
+    fn attachment_with_content_id_is_not_inline() {
+        let raw = b"From: alice@example.com\r\nTo: bob@example.com\r\nSubject: Meru\r\nContent-Type: multipart/mixed; boundary=b1\r\n\r\n--b1\r\nContent-Type: text/html\r\n\r\n<p>See attached</p>\r\n--b1\r\nContent-Type: application/pdf; name=\"Agreement.pdf\"\r\nContent-Disposition: attachment; filename=\"Agreement.pdf\"\r\nContent-ID: <f_my98at2a0>\r\nContent-Transfer-Encoding: base64\r\n\r\nAAAA\r\n--b1\r\nContent-Type: application/vnd.openxmlformats-officedocument.wordprocessingml.document; name=\"draft.docx\"\r\nContent-Disposition: attachment; filename=\"draft.docx\"\r\nContent-ID: <f_my7n098m0>\r\nContent-Transfer-Encoding: base64\r\n\r\nAAAA\r\n--b1--\r\n";
+        let parsed = parse_message(raw).unwrap();
+        assert_eq!(parsed.attachments.len(), 2);
+        assert_eq!(
+            parsed.attachments[0].filename.as_deref(),
+            Some("Agreement.pdf")
+        );
+        assert!(!parsed.attachments[0].is_inline);
+        assert_eq!(
+            parsed.attachments[1].filename.as_deref(),
+            Some("draft.docx")
+        );
+        assert!(!parsed.attachments[1].is_inline);
+    }
+
+    #[test]
+    fn embedded_image_with_content_id_stays_inline_and_unreferenced_does_not() {
+        let raw = b"From: alice@example.com\r\nTo: bob@example.com\r\nSubject: Newsletter\r\nContent-Type: multipart/related; boundary=b1\r\n\r\n--b1\r\nContent-Type: text/html\r\n\r\n<img src=\"cid:logo@cid\">\r\n--b1\r\nContent-Type: image/png\r\nContent-Disposition: inline; filename=\"logo.png\"\r\nContent-ID: <logo@cid>\r\nContent-Transfer-Encoding: base64\r\n\r\nAAAA\r\n--b1\r\nContent-Type: image/png\r\nContent-Disposition: inline; filename=\"unreferenced.png\"\r\nContent-ID: <other@cid>\r\nContent-Transfer-Encoding: base64\r\n\r\nAAAA\r\n--b1--\r\n";
+        let parsed = parse_message(raw).unwrap();
+        assert_eq!(parsed.attachments.len(), 2);
+        assert!(parsed.attachments[0].is_inline);
+        assert!(!parsed.attachments[1].is_inline);
     }
 
     #[test]

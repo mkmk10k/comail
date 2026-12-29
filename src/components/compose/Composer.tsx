@@ -15,7 +15,7 @@ import { decodeEntities, escapeHtml, htmlToText, isHtmlEmpty, textToHtml } from 
 import { pickSignature, signaturesForAccount, type ComposeMode } from "../../lib/signatures";
 import { playSound } from "../../lib/sound";
 import { RichBody, type RichBodyHandle } from "./RichBody";
-import { performThreadAction } from "../../queries/actions";
+import { deleteDrafts, performThreadAction } from "../../queries/actions";
 import { queryClient } from "../../queries/client";
 import { useAccounts, useSettings, useSnippets } from "../../queries/hooks";
 import { useUi, type ComposerState } from "../../stores/ui";
@@ -61,15 +61,22 @@ function initialFields(c: ComposerState, selfEmails: Set<string>) {
     // the body; pull it back out so it isn't doubled at send time.
     const q = quoteFor(c);
     let body = c.initial.body ?? "";
+    let bodyHtml = c.initial.bodyHtml;
     if (q && body.includes(q)) {
       body = body.replace(q, "").replace(/\n+$/, "");
+    }
+    if (q && bodyHtml) {
+      const quoteSuffix = `<br><br>${quoteToHtml(q)}`;
+      if (bodyHtml.endsWith(quoteSuffix)) {
+        bodyHtml = bodyHtml.slice(0, -quoteSuffix.length);
+      }
     }
     return {
       to: c.initial.to ?? [],
       cc: c.initial.cc ?? [],
       bcc: c.initial.bcc ?? [],
       subject: c.initial.subject ?? "",
-      bodyHtml: c.initial.bodyHtml ?? textToHtml(body),
+      bodyHtml: bodyHtml || textToHtml(body),
       quote: q,
     };
   }
@@ -342,10 +349,13 @@ export function Composer({ state, inline }: { state: ComposerState; inline?: boo
     return () => clearInterval(t);
   }, [saveDraft, sending]);
 
-  // Focus: recipients for new/forward, body for replies.
+  // Focus: recipients for fresh new/forward, body for replies and reopened
+  // drafts that already have recipients and a subject.
   useEffect(() => {
     if (state.mode === "reply" || state.mode === "reply_all") {
       bodyRef.current?.focusStart();
+    } else if (state.initial && init.to.length > 0 && init.subject.trim() !== "") {
+      requestAnimationFrame(() => bodyRef.current?.focus());
     }
     // new/forward: RecipientField autoFocus handles it
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -667,11 +677,14 @@ export function Composer({ state, inline }: { state: ComposerState; inline?: boo
   const discard = async () => {
     if (draftId != null) {
       try {
-        await call("delete_draft", { draftId });
-      } catch {
-        /* ignore */
+        await deleteDrafts([draftId]);
+      } catch (err) {
+        pushToast({
+          kind: "error",
+          message: t("compose:discardFailed", { detail: errorMessage(err) }),
+        });
+        return;
       }
-      void queryClient.invalidateQueries({ queryKey: ["threads"] });
     }
     closeComposer();
   };
@@ -679,6 +692,7 @@ export function Composer({ state, inline }: { state: ComposerState; inline?: boo
   const saveAndClose = async () => {
     await saveDraft();
     void queryClient.invalidateQueries({ queryKey: ["threads"] });
+    void queryClient.invalidateQueries({ queryKey: ["thread"] });
     closeComposer();
     pushToast({ kind: "info", message: t("compose:draftSaved"), durationMs: 2500 });
   };
@@ -1005,6 +1019,14 @@ export function Composer({ state, inline }: { state: ComposerState; inline?: boo
             {t("compose:footerHints", { mod: MOD_LABEL })}
           </span>
           <div className="grow" />
+          <button
+            type="button"
+            className="rounded-lg border border-hairline px-2.5 py-1 text-[12px] text-ink-faint transition-colors hover:border-danger/40 hover:bg-bg2 hover:text-danger"
+            onClick={() => set({ composerConfirmOpen: true })}
+            title={t("compose:discardDraft")}
+          >
+            {t("compose:discard")}
+          </button>
           {!state.initial && accountSigs.length > 0 && (
             <select
               value={activeSig?.id ?? ""}

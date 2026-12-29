@@ -119,6 +119,25 @@ pub fn next_due_at(conn: &Connection) -> Result<Option<i64>> {
         .flatten())
 }
 
+/// True when an active move action is already moving `message_id` out of
+/// `folder_id`, so header sync must not relink the stale remote copy back.
+pub fn has_active_move_from(conn: &Connection, message_id: i64, folder_id: i64) -> Result<bool> {
+    let mut stmt = conn.prepare(
+        "SELECT payload FROM pending_actions
+         WHERE message_id = ?1
+           AND kind IN ('archive','unarchive','trash','spam','not_spam','move')
+           AND state IN ('pending','inflight')",
+    )?;
+    let payloads = stmt.query_map(params![message_id], |row| row.get::<_, String>(0))?;
+    for payload in payloads {
+        let payload: serde_json::Value = serde_json::from_str(&payload?)?;
+        if payload["srcFolderId"].as_i64() == Some(folder_id) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 pub fn get(conn: &Connection, id: i64) -> Result<Option<PendingAction>> {
     let mut stmt = conn.prepare("SELECT * FROM pending_actions WHERE id = ?1")?;
     Ok(stmt.query_row(params![id], from_row).optional()?)

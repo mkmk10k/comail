@@ -76,11 +76,15 @@ export function MessageCard({
   expanded,
   focused,
   onToggle,
+  onEditDraft,
+  onDeleteDraft,
 }: {
   message: MessageDetail;
   expanded: boolean;
   focused: boolean;
   onToggle: () => void;
+  onEditDraft?: () => void;
+  onDeleteDraft?: () => void;
 }) {
   const { t } = useTranslation();
   const ref = useRef<HTMLDivElement>(null);
@@ -123,7 +127,7 @@ export function MessageCard({
         className={`co-row flex cursor-pointer items-baseline gap-4 rounded-lg px-3 py-2.5 transition-colors hover:bg-bg1 ${
           focused ? "bg-bg1 ring-1 ring-inset ring-accent/60" : ""
         }`}
-        onClick={onToggle}
+        onClick={message.isDraft && !isSendPending ? onEditDraft ?? onToggle : onToggle}
       >
         <span className="w-32 shrink-0 truncate text-[13.5px] font-medium text-ink">
           {addressName(message.from)}
@@ -209,6 +213,32 @@ export function MessageCard({
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-2 pt-0.5">
+          {message.isDraft && !isSendPending && onEditDraft && (
+            <button
+              type="button"
+              data-testid="edit-draft-button"
+              className="rounded-md border border-accent/40 bg-accent/10 px-2.5 py-1 text-[11.5px] font-medium text-accent transition-colors hover:border-accent/60 hover:bg-accent/15"
+              onClick={(event) => {
+                event.stopPropagation();
+                onEditDraft();
+              }}
+            >
+              {t("thread:editDraft")}
+            </button>
+          )}
+          {message.isDraft && !isSendPending && onDeleteDraft && (
+            <button
+              type="button"
+              data-testid="delete-draft-button"
+              className="rounded-md border border-hairline px-2 py-1 text-[11.5px] text-ink-faint transition-colors hover:border-danger/40 hover:bg-bg2 hover:text-danger"
+              onClick={(event) => {
+                event.stopPropagation();
+                onDeleteDraft();
+              }}
+            >
+              {t("thread:deleteDraft")}
+            </button>
+          )}
           {message.listUnsubscribe && (
             <button
               type="button"
