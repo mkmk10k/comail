@@ -32,6 +32,11 @@
     "useReply": "用作回复"
   },
   "draftBadge": "草稿",
+  "editDraft": "编辑草稿",
+  "deleteDraft": "删除草稿",
+  "draftOpenFailed": "无法打开草稿：{{detail}}",
+  "draftsDeleted_one": "已删除草稿",
+  "draftsDeleted_other": "已删除 {{count}} 份草稿",
   "sendingBadge": "发送中…",
   "sendFailedBadge": "发送失败",
   "sendFailedTitle": "邮件未发送",

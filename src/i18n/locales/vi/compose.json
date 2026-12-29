@@ -34,6 +34,8 @@
   "keepDraft": "Giữ bản nháp này?",
   "saveDraftButton": "Lưu bản nháp",
   "discard": "Bỏ",
+  "discardDraft": "Bỏ bản nháp",
+  "discardFailed": "Không thể xóa bản nháp: {{detail}}",
   "keepWriting": "Tiếp tục viết",
   "sendLater": "Gửi sau",
   "insertSnippet": "Chèn mẫu…",

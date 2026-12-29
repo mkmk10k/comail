@@ -9,6 +9,10 @@ import {
 import { useTranslation } from "react-i18next";
 import { captureOutsideSelection } from "../../lib/selection";
 import { textToHtml } from "../../lib/richtext";
+import {
+  sanitizePastedHtmlForDarkMode,
+  stripDarkTextColorsInDom,
+} from "../../lib/pasteDark";
 import { activeMention } from "../../lib/mentions";
 import { addressName } from "../../lib/format";
 import { call } from "../../ipc/commands";
@@ -736,7 +740,47 @@ export const RichBody = forwardRef<
             if (file) {
               e.preventDefault();
               insertImageFile(file);
+              return;
             }
+          }
+          // In Dark Mode, strip default dark foreground colors (#000-#333) and
+          // white page backgrounds from pasted rich text (RTF/HTML) so text
+          // inherits the editor's adaptive foreground instead of rendering
+          // dark-on-dark.
+          if (document.documentElement.dataset.theme === "carbon") {
+            const html = e.clipboardData?.getData("text/html") ?? "";
+            if (html) {
+              e.preventDefault();
+              const cleaned = sanitizePastedHtmlForDarkMode(html);
+              const ok = document.execCommand("insertHTML", false, cleaned);
+              if (!ok) {
+                const sel = document.getSelection();
+                if (sel && sel.rangeCount > 0) {
+                  const range = sel.getRangeAt(0);
+                  range.deleteContents();
+                  const tpl = document.createElement("template");
+                  tpl.innerHTML = cleaned;
+                  const last = tpl.content.lastChild;
+                  range.insertNode(tpl.content);
+                  const after = document.createRange();
+                  if (last) after.setStartAfter(last);
+                  else after.setStart(range.startContainer, range.startOffset);
+                  after.collapse(true);
+                  sel.removeAllRanges();
+                  sel.addRange(after);
+                }
+              }
+              emit();
+              return;
+            }
+            // Fallback for RTF-only pastes where clipboardData omits text/html:
+            // let WebKit paste, then strip dark inline colors from the DOM.
+            requestAnimationFrame(() => {
+              const el = elRef.current;
+              if (!el) return;
+              stripDarkTextColorsInDom(el);
+              emit();
+            });
           }
         }}
       />

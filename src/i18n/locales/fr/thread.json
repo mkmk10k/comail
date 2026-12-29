@@ -32,6 +32,11 @@
     "useReply": "Utiliser comme réponse"
   },
   "draftBadge": "Brouillon",
+  "editDraft": "Modifier le brouillon",
+  "deleteDraft": "Supprimer le brouillon",
+  "draftOpenFailed": "Impossible d'ouvrir le brouillon : {{detail}}",
+  "draftsDeleted_one": "Brouillon supprimé",
+  "draftsDeleted_other": "{{count}} brouillons supprimés",
   "sendingBadge": "Envoi…",
   "sendFailedBadge": "Échec de l'envoi",
   "sendFailedTitle": "Message non envoyé",

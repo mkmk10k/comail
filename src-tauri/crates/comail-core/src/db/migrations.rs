@@ -21,6 +21,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/017_contact_accounts.sql"),
     include_str!("migrations/018_series_master.sql"),
     include_str!("migrations/019_list_unsubscribe_post.sql"),
+    include_str!("migrations/020_attachment_inline_fix.sql"),
 ];
 
 pub fn run(conn: &mut Connection) -> Result<()> {
@@ -218,5 +219,95 @@ mod tests {
             )
             .unwrap();
         assert_eq!(columns, 2);
+    }
+
+    #[test]
+    fn migration_020_repairs_content_id_attachments_and_keeps_embedded_images() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.pragma_update(None, "foreign_keys", "ON").unwrap();
+        run_through(&mut conn, 19);
+        conn.execute(
+            "INSERT INTO accounts (id, email, provider, auth_kind, username,
+             imap_host, imap_port, smtp_host, smtp_port, created_at)
+             VALUES (1, 'me@test.dev', 'imap', 'password', 'me', 'h', 993, 'h', 587, 0)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO folders (id, account_id, imap_name, role)
+             VALUES (1, 1, 'INBOX', 'inbox')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO threads (id, account_id, subject_norm, attachment_count)
+             VALUES (1, 1, 'meru', 0)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO messages (
+               id, account_id, thread_id, folder_id, uid, subject, date,
+               has_attachments, body_state
+             ) VALUES (1, 1, 1, 1, 7, 'Meru', 1, 0, 'cached')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO message_bodies (message_id, text_body, html_body)
+             VALUES (1, 'hi', '<p>hi <img src=\"cid:logo@cid\"></p>')",
+            [],
+        )
+        .unwrap();
+        // Gmail PDF wrongly marked inline because it carried Content-ID.
+        conn.execute(
+            "INSERT INTO attachments (id, message_id, filename, mime_type, size, content_id, is_inline)
+             VALUES (1, 1, 'Agreement.pdf', 'application/pdf', 209321, 'f_my98at2a0', 1)",
+            [],
+        )
+        .unwrap();
+        // Unreferenced image wrongly marked inline.
+        conn.execute(
+            "INSERT INTO attachments (id, message_id, filename, mime_type, size, content_id, is_inline)
+             VALUES (2, 1, 'photo.png', 'image/png', 1000, '<unreferenced@cid>', 1)",
+            [],
+        )
+        .unwrap();
+        // Genuine embedded cid image referenced in html_body.
+        conn.execute(
+            "INSERT INTO attachments (id, message_id, filename, mime_type, size, content_id, is_inline)
+             VALUES (3, 1, 'logo.png', 'image/png', 500, 'logo@cid', 1)",
+            [],
+        )
+        .unwrap();
+
+        run(&mut conn).unwrap();
+
+        let inline_flags: Vec<(i64, i64)> = {
+            let mut stmt = conn
+                .prepare("SELECT id, is_inline FROM attachments ORDER BY id")
+                .unwrap();
+            stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+                .unwrap()
+                .map(|r| r.unwrap())
+                .collect()
+        };
+        assert_eq!(inline_flags, vec![(1, 0), (2, 0), (3, 1)]);
+
+        let has_att: i64 = conn
+            .query_row(
+                "SELECT has_attachments FROM messages WHERE id = 1",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        let thread_att_count: i64 = conn
+            .query_row(
+                "SELECT attachment_count FROM threads WHERE id = 1",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!((has_att, thread_att_count), (1, 1));
     }
 }

@@ -145,6 +145,54 @@
         "overflow-y-auto"
       ],
       "risk": "calendar create modal layout; no update path"
+    },
+    {
+      "id": "content-id-attachment-visibility",
+      "paths": [
+        "src-tauri/crates/comail-core/src/mime/mod.rs",
+        "src-tauri/crates/comail-core/src/db/migrations/020_attachment_inline_fix.sql",
+        "src-tauri/crates/comail-core/src/db/migrations.rs",
+        "src-tauri/crates/comail-core/src/db/repo/messages.rs"
+      ],
+      "sentinels": [
+        "pub const MIME_PLAN_VERSION: u8 = 3;",
+        "020_attachment_inline_fix.sql",
+        "referenced_in_html",
+        "plan.version < 2"
+      ],
+      "risk": "MIME attachment parsing + additive migration 020; no update path"
+    },
+    {
+      "id": "reopen-editable-drafts",
+      "paths": [
+        "src-tauri/crates/comail-core/src/lib.rs",
+        "src-tauri/src/commands.rs",
+        "src/components/thread/ConversationScreen.tsx",
+        "src/components/thread/MessageCard.tsx",
+        "src/components/compose/Composer.tsx",
+        "src/queries/actions.ts"
+      ],
+      "sentinels": [
+        "pub async fn get_draft",
+        "edit-draft-button",
+        "delete-draft-button",
+        "deleteThreadDrafts"
+      ],
+      "risk": "draft reopen/edit/delete lifecycle; no update path"
+    },
+    {
+      "id": "dark-mode-paste-sanitize",
+      "paths": [
+        "src/lib/pasteDark.ts",
+        "src/lib/pasteDark.test.ts",
+        "src/components/compose/RichBody.tsx"
+      ],
+      "sentinels": [
+        "sanitizePastedHtmlForDarkMode",
+        "stripDarkTextColorsInDom",
+        "isDefaultDarkBodyColor"
+      ],
+      "risk": "composer Dark Mode rich-text paste sanitization; no update path"
     }
   ],
   "dirty_allowlist": [

@@ -32,6 +32,11 @@
     "useReply": "Usar como respuesta"
   },
   "draftBadge": "Borrador",
+  "editDraft": "Editar borrador",
+  "deleteDraft": "Eliminar borrador",
+  "draftOpenFailed": "No se pudo abrir el borrador: {{detail}}",
+  "draftsDeleted_one": "Borrador eliminado",
+  "draftsDeleted_other": "{{count}} borradores eliminados",
   "sendingBadge": "Enviando…",
   "sendFailedBadge": "No se pudo enviar",
   "sendFailedTitle": "Mensaje no enviado",

@@ -34,6 +34,8 @@
   "keepDraft": "¿Conservar este borrador?",
   "saveDraftButton": "Guardar borrador",
   "discard": "Descartar",
+  "discardDraft": "Descartar borrador",
+  "discardFailed": "No se pudo descartar el borrador: {{detail}}",
   "keepWriting": "Seguir escribiendo",
   "sendLater": "Enviar más tarde",
   "insertSnippet": "Insertar fragmento…",
